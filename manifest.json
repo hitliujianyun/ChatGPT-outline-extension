@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "会话大纲 Chat Outline",
+  "version": "0.1.0",
+  "description": "为 ChatGPT 网页对话显示可跳转的大纲，可设置展开等级。会话内容只在本地浏览器中解析。",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "permissions": ["storage"],
+  "content_scripts": [
+    {
+      "matches": ["https://chatgpt.com/*", "https://chat.openai.com/*"],
+      "js": [
+        "src/core/outline.js",
+        "src/core/alignment.js",
+        "src/sites/chatgpt/conversation-api.js",
+        "src/sites/chatgpt/page.js",
+        "src/navigator.js",
+        "src/panel.js",
+        "src/content.js"
+      ],
+      "css": ["src/page.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}

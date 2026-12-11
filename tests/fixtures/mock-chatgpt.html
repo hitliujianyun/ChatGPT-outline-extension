@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>Mock ChatGPT</title>
+  <link rel="stylesheet" href="/src/page.css">
+  <style>
+    body { margin: 0; font: 15px/1.6 system-ui, sans-serif; }
+    main { display: flex; height: 100vh; }
+    nav { width: 220px; background: #f4f4f4; }
+    .scroller { flex: 1; overflow-y: auto; }
+    #thread { max-width: 720px; margin: 0 auto; padding: 60px 20px 200px; }
+    .shell { box-sizing: border-box; }
+    [data-content-search-unit-key$=":user"] { background: #eef; padding: 8px 12px; margin: 16px 0; border-radius: 12px; }
+    .filler { color: #666; height: 180px; }
+  </style>
+</head>
+<body>
+<main>
+  <nav>sidebar</nav>
+  <div class="scroller" id="scroller"><div id="thread"></div></div>
+</main>
+<script>
+  // Fake conversation: 60 turns. Turn i has headings depending on i.
+  const TOTAL = 60;
+  const turns = Array.from({ length: TOTAL }, (_, i) => {
+    const prompt = i % 7 === 3 ? '继续' : `第 ${i + 1} 个问题：请解释主题 ${i + 1} 的细节`;
+    const md = [`## 主题 ${i + 1} 概览`, '说明文字', '```python', '# 不是标题', '```', `### 主题 ${i + 1} 细节 A`, '内容', `### 主题 ${i + 1} 细节 B`, `## 主题 ${i + 1} 总结`].join('\n');
+    return { prompt, md };
+  });
+  const msg = (id, role, text) => ({ id, author: { role }, recipient: 'all', content: { content_type: 'text', parts: [text] }, metadata: {} });
+  const messages = turns.flatMap((t, i) => [msg(`u${i}`, 'user', t.prompt), msg(`a${i}`, 'assistant', t.md)]);
+
+  window.fetch = async (url) => {
+    const u = new URL(url, location.href);
+    const json = (body, status = 200) => ({ ok: status < 300, status, json: async () => body });
+    if (u.pathname === '/api/auth/session') return json({ accessToken: 'mock-token' });
+    if (u.pathname === '/backend-api/conversations/mock-conversation-1') {
+      const cursor = u.searchParams.get('cursor');
+      return cursor === 'older'
+        ? json({ messages: messages.slice(0, 60), page_info: { has_previous_page: false } })
+        : json({ messages: messages.slice(60), page_info: { has_previous_page: true, start_cursor: 'older' } });
+    }
+    return json({}, 404);
+  };
+
+  // Render with virtualization and lazy history loading, roughly like ChatGPT.
+  const thread = document.getElementById('thread');
+  const scroller = document.getElementById('scroller');
+  const HEIGHT = 900;
+  let firstLoaded = 30;
+
+  function renderTurn(i) {
+    const t = turns[i];
+    const heading = (tag, text) => `<${tag}>${text}</${tag}>`;
+    return `<div data-content-search-turn-key="t${i}">
+      <div data-content-search-unit-key="t${i}:0:user"><span class="sr-only">你说：</span><div class="whitespace-pre-wrap">${t.prompt}</div></div>
+      <div data-content-search-unit-key="t${i}:1:assistant"><div class="markdown">
+        ${heading('h2', `主题 ${i + 1} 概览`)}<p class="filler">说明文字</p><pre><code># 不是标题</code></pre>
+        ${heading('h3', `主题 ${i + 1} 细节 A`)}<p class="filler">内容</p>
+        ${heading('h3', `主题 ${i + 1} 细节 B`)}<p class="filler">内容</p>
+        ${heading('h2', `主题 ${i + 1} 总结`)}<p class="filler">内容</p>
+      </div></div></div>`;
+  }
+
+  function buildShells(from, to) {
+    const frag = document.createDocumentFragment();
+    for (let i = from; i < to; i++) {
+      const shell = document.createElement('div');
+      shell.className = 'shell';
+      shell.dataset.turnKey = `t${i}`;
+      shell.dataset.index = String(i);
+      shell.style.height = `${HEIGHT}px`;
+      frag.appendChild(shell);
+    }
+    return frag;
+  }
+
+  thread.appendChild(buildShells(firstLoaded, TOTAL));
+
+  function virtualize() {
+    const viewTop = scroller.scrollTop - 1000;
+    const viewBottom = scroller.scrollTop + scroller.clientHeight + 1000;
+    for (const shell of thread.children) {
+      const top = shell.offsetTop - thread.offsetTop;
+      const visible = top + HEIGHT > viewTop && top < viewBottom;
+      const mounted = shell.childElementCount > 0;
+      if (visible && !mounted) shell.innerHTML = renderTurn(Number(shell.dataset.index));
+      if (!visible && mounted) shell.replaceChildren();
+    }
+    if (scroller.scrollTop < 300 && firstLoaded > 0) {
+      setTimeout(() => {
+        if (firstLoaded === 0) return;
+        const from = Math.max(0, firstLoaded - 10);
+        const before = scroller.scrollHeight;
+        thread.prepend(buildShells(from, firstLoaded));
+        firstLoaded = from;
+        scroller.scrollTop += scroller.scrollHeight - before;
+        virtualize();
+      }, 300);
+    }
+  }
+
+  let raf = 0;
+  scroller.addEventListener('scroll', () => {
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(virtualize);
+  });
+  scroller.scrollTop = scroller.scrollHeight;
+  virtualize();
+</script>
+<script src="/src/core/outline.js"></script>
+<script src="/src/core/alignment.js"></script>
+<script src="/src/sites/chatgpt/conversation-api.js"></script>
+<script src="/src/sites/chatgpt/page.js"></script>
+<script>ChatOutline.sites.chatgpt.page.matches = () => true;</script>
+<script src="/src/navigator.js"></script>
+<script src="/src/panel.js"></script>
+<script src="/src/content.js"></script>
+</body>
+</html>
